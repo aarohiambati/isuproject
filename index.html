@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+<title>—</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;1,9..144,300&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --void:#0c0908; --linen:#ddd2c0; --linen-dim:#7c715f;
+    --madder:#b2332a; --madder-soft:#cf5a4c; --madder-hot:#ec8472;
+    --bond:#c8b27a;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden;background:var(--void);
+    -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;}
+  body{font-family:'Fraunces',serif;font-weight:300;}
+  canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;cursor:grab;touch-action:none;}
+  canvas.grabbing{cursor:grabbing;}
+  canvas.weaving{cursor:crosshair;}
+  #word{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:10;
+    font-size:clamp(1rem,2.4vw,1.4rem);letter-spacing:.55em;text-transform:lowercase;
+    color:var(--linen-dim);pointer-events:none;opacity:0;transition:opacity 1.4s ease, color 1.2s ease;
+    text-indent:.55em;text-align:center;width:90vw;}
+  #word.show{opacity:.85}
+  /* the two-line instruction for act 2, very sparse */
+  #hint{position:fixed;left:0;right:0;top:6vh;text-align:center;z-index:10;
+    font-style:italic;font-size:clamp(.95rem,2.2vw,1.25rem);color:var(--linen-dim);
+    opacity:0;transition:opacity 1.6s ease;pointer-events:none;padding:0 8vw;text-wrap:balance;line-height:1.5;}
+  #hint.show{opacity:.7}
+  /* meters: survivors + the rising threat — top HUD, away from cloth + coda */
+  #meters{position:fixed;left:0;right:0;top:22vh;z-index:10;display:flex;justify-content:center;gap:5vw;
+    opacity:0;transition:opacity 1.6s ease;pointer-events:none;font-size:.62rem;letter-spacing:.32em;
+    text-transform:uppercase;color:var(--linen-dim);}
+  #meters.show{opacity:.7}
+  .meter{display:flex;flex-direction:column;align-items:center;gap:.5rem;width:30vw;max-width:200px;}
+  .bar{width:100%;height:2px;background:rgba(221,210,192,.14);position:relative;overflow:hidden;border-radius:2px;}
+  .bar i{position:absolute;top:0;bottom:0;width:0;transition:width .5s ease;}
+  #barLife i{left:0;background:var(--bond);}
+  #barRage i{right:0;background:var(--madder);}
+  #coda{position:fixed;left:0;right:0;bottom:14vh;text-align:center;z-index:10;
+    font-style:italic;font-size:clamp(1.05rem,2.6vw,1.5rem);color:var(--linen-dim);
+    opacity:0;transition:opacity 3s ease 1s;pointer-events:none;padding:0 8vw;text-wrap:balance;line-height:1.4;}
+  #coda.show{opacity:.9}
+  #title{position:fixed;left:0;right:0;bottom:6vh;text-align:center;z-index:10;
+    font-size:.7rem;letter-spacing:.5em;text-transform:uppercase;color:var(--linen-dim);
+    opacity:0;transition:opacity 3s ease 2.2s;pointer-events:none;}
+  #title.show{opacity:.5}
+  body::after{content:"";position:fixed;inset:0;z-index:5;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");}
+  body::before{content:"";position:fixed;inset:0;z-index:4;pointer-events:none;
+    background:radial-gradient(ellipse at 50% 45%, transparent 38%, rgba(0,0,0,.6));}
+  #replay{position:fixed;right:5vw;bottom:5vh;z-index:11;font-family:'Fraunces',serif;
+    font-size:.65rem;letter-spacing:.4em;text-transform:uppercase;color:var(--linen-dim);
+    background:none;border:none;cursor:pointer;opacity:0;transition:opacity 2s ease 3s;}
+  #replay.show{opacity:.4}
+  #replay:hover{opacity:.8}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="word">pull</div>
+<div id="hint"></div>
+<div id="meters">
+  <div class="meter"><span id="lifeLbl">family</span><div class="bar" id="barLife"><i></i></div></div>
+  <div class="meter"><span id="rageLbl">the wound</span><div class="bar" id="barRage"><i></i></div></div>
+</div>
+<div id="coda"></div>
+<div id="title">one thread</div>
+<button id="replay">again</button>
+
+<script>
+/* =======================================================================
+   TWO ACTS.
+   ACT 1 — "pull": the reader chases a single red thread (revenge); it tears
+     the family apart; the only relief is to LET GO. Bittersweet: survivors
+     re-knit, but the fallen and the scars are permanent.
+   ACT 2 — the aftermath. Grief returns as a NEW red thread, and it KEEPS
+     returning. The reader is given two real, tempting options:
+       RAGE  : grab & pull the red thread. Feels powerful, flares, "works"...
+               but each pull kills a survivor AND spawns the next red thread.
+               Pursue it and you reach zero. The cycle feeds itself.
+       HEAL  : drag BETWEEN two survivors to build a bond. Slow, unglamorous,
+               no spectacle. But bonds hold, spread warmth, and weaken the
+               next red thread. Collective work compounds into survival.
+     The reader discovers the asymmetry themselves: rage is seductive and
+     terminal; healing is laborious and load-bearing. The counter-case is
+     honored — rage genuinely appears to work, at first.
+   This argues the theme by lived consequence. It does not "prove" it in a
+   deductive sense; no authored system can. It makes the reader earn it.
+   ======================================================================= */
+const c=document.getElementById('c'), x=c.getContext('2d');
+const wordEl=document.getElementById('word'), hintEl=document.getElementById('hint');
+const codaEl=document.getElementById('coda'), titleEl=document.getElementById('title');
+const replayEl=document.getElementById('replay'), metersEl=document.getElementById('meters');
+const barLife=document.querySelector('#barLife i'), barRage=document.querySelector('#barRage i');
+
+let W,H,DPR;
+function resize(){DPR=Math.min(2,window.devicePixelRatio||1);W=c.clientWidth;H=c.clientHeight;
+  c.width=W*DPR;c.height=H*DPR;x.setTransform(DPR,0,0,DPR,0,0);}
+window.addEventListener('resize',resize);
+
+function hex(h){h=h.replace('#','');if(h.length===3)h=h.split('').map(s=>s+s).join('');return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];}
+const LIN=hex('#ddd2c0'),MAD=hex('#b2332a'),BOND=hex('#c8b27a');
+function mix(a,b,m){return `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*m)).join(',')})`;}
+function blend3(a,b,m){return a.map((v,i)=>Math.round(v+(b[i]-v)*m));}
+const ASH=hex('#2c2620');
+
+/* ---------- model ---------- */
+let strands=[], binds=[], particles=[], bonds=[];
+let redIndex=0, phase='idle', pull=0, warmth=1, disperse=0, t=0;
+// act 2 state
+let rage=0;          // 0..1 how far the cycle has been fed (the wound grows)
+let redRespawnT=0;   // timer for new red thread appearing
+let act2Started=false;
+
+function build(){
+  strands=[];binds=[];particles=[];bonds=[];
+  pull=0;warmth=1;disperse=0;phase='idle';rage=0;redRespawnT=0;act2Started=false;
+  const n=Math.max(11,Math.min(22,Math.round(W/70)));
+  const margin=W*0.12, span=W-margin*2, gap=span/(n-1);
+  redIndex=Math.floor(n/2);
+  for(let i=0;i<n;i++){
+    strands.push({i,x0:margin+gap*i,amp:5+Math.random()*7,ph:Math.random()*6.28,sp:.25+Math.random()*.4,
+      alive:true,fall:0,vfall:0,fade:1,slack:0,warmth:0,isRed:i===redIndex,reach:0,grabY:H*0.5});
+  }
+  for(let i=0;i<n-1;i++){const rows=7;for(let r=0;r<rows;r++){
+    binds.push({a:i,b:i+1,y:(r+0.5)/rows,cut:false,snap:0,fell:false,fy:0,vy:0,fx:0,vx:0,rot:0,vrot:0,life:1,sag:0,seed:Math.random()});}}
+}
+
+/* ---------- helpers shared by both acts ---------- */
+function spark(px,py,col,n,spread,grav){for(let i=0;i<n;i++){const a=Math.random()*6.28,sp=Math.random()*spread;
+  particles.push({x:px,y:py,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-0.4,g:grav?0.18:0.02,life:1,decay:0.014+Math.random()*0.02,r:0.6+Math.random()*1.4,col});}}
+function strandX(s,k){return s.x0+Math.sin(t*s.sp+s.ph+k*4)*(s.amp+s.slack*16)*(0.3+k*0.7);}
+function livingKin(){return strands.filter(s=>!s.isRed&&s.alive&&s.fade>0);}
+
+/* ---------- input ---------- */
+let dragging=false, mx=0, my=0, downX=0, downY=0;
+// act2 weaving: from one survivor to another
+let weaveFrom=null;
+function pos(e){const r=c.getBoundingClientRect();const p=e.touches?e.touches[0]:e;mx=p.clientX-r.left;my=p.clientY-r.top;}
+function nearestKin(px,maxd){let best=null,bd=1e9;for(const s of livingKin()){const d=Math.abs(px-s.x0);if(d<bd){bd=d;best=s;}}return (best&&bd<=maxd)?best:null;}
+function nearRed(){const s=strands[redIndex];if(!s.isRed||s.fade<=0)return false;return Math.abs(mx-s.x0)<Math.max(60,W*0.08);}
+
+function down(e){
+  pos(e); downX=mx; downY=my;
+  if(phase==='idle'||phase==='pulling'||phase==='collapsing'){
+    if(nearRed()){dragging=true;c.classList.add('grabbing');if(phase==='idle')phase='pulling';}
+    return;
+  }
+  if(phase==='aftermath'){
+    // two affordances: grab the red thread (rage) OR start a bond from a survivor (heal)
+    if(nearRed()){dragging=true;c.classList.add('grabbing');phase='raging';return;}
+    const s=nearestKin(mx, Math.max(46,W*0.06));
+    if(s){weaveFrom=s;c.classList.add('weaving');}
+  }
+  if(phase==='raging'){ if(nearRed()){dragging=true;c.classList.add('grabbing');} }
+}
+function move(e){if(dragging||weaveFrom){pos(e);e.preventDefault();}}
+function up(e){
+  if(dragging){dragging=false;c.classList.remove('grabbing');
+    if(phase==='pulling'||phase==='collapsing'){release();}
+  }
+  if(weaveFrom){
+    const s=nearestKin(mx, Math.max(46,W*0.06));
+    if(s&&s!==weaveFrom){ startBond(weaveFrom,s); }
+    weaveFrom=null;c.classList.remove('weaving');
+  }
+}
+c.addEventListener('mousedown',down);
+window.addEventListener('mousemove',move,{passive:false});
+window.addEventListener('mouseup',up);
+c.addEventListener('touchstart',down,{passive:false});
+window.addEventListener('touchmove',move,{passive:false});
+window.addEventListener('touchend',up);
+
+/* =================== ACT 1 =================== */
+function doPull(){
+  const s=strands[redIndex];
+  const target=Math.max(0,Math.min(1.15,my/H));
+  s.reach+=(target-s.reach)*0.12; s.grabY=my;
+  if(s.reach>pull)pull=s.reach;
+  const frontY=pull*H;
+  for(const bd of binds){const yy=bd.y*H;
+    if(!bd.cut&&yy<=frontY){bd.cut=true;bd.snap=0.0001;strands[bd.a].slack+=0.9;strands[bd.b].slack+=0.9;
+      spark((strands[bd.a].x0+strands[bd.b].x0)/2,yy,'236,132,114',9,3,true);}}
+  const kin=strands.filter(s=>!s.isRed).length, dead=strands.filter(s=>!s.alive&&!s.isRed).length;
+  warmth=Math.max(0.08,1-(dead/kin)*1.1);
+}
+function updateStrands(){
+  const lost=new Array(strands.length).fill(0),total=new Array(strands.length).fill(0);
+  for(const bd of binds){total[bd.a]++;total[bd.b]++;if(bd.cut){lost[bd.a]++;lost[bd.b]++;}}
+  const deadCount=strands.filter(s=>!s.alive&&!s.isRed).length, kin=strands.filter(s=>!s.isRed).length;
+  const deathCap=Math.floor(kin*0.6);
+  for(const s of strands){
+    if(s.isRed)continue; s.slack+=(0-s.slack)*0.02;
+    const frac=total[s.i]?lost[s.i]/total[s.i]:0;
+    if(s.alive&&frac>0.7&&deadCount<deathCap&&phase!=='released'&&phase!=='settled'){
+      const vuln=Math.max(0.004,0.03-Math.abs(s.i-redIndex)*0.003);
+      if(Math.random()<vuln){s.alive=false;s.vfall=0.5+Math.random();}}
+    if(!s.alive){s.vfall+=0.4;s.fall+=s.vfall;if(s.fall>H*0.2)s.fade-=0.01;if(s.fade<0)s.fade=0;}
+  }
+}
+function release(){
+  phase='released';dragging=false;
+  for(const bd of binds){bd.canHeal=false;
+    if(bd.cut&&!bd.fell&&strands[bd.a].alive&&strands[bd.b].alive){if(Math.random()<0.4)bd.canHeal=true;}}
+  const s=strands[redIndex],hx=s.x0,hy=Math.min(s.reach*H,H-4);
+  for(let i=0;i<70;i++){const a=Math.random()*6.28,sp=Math.random()*4;
+    particles.push({x:hx,y:hy,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,g:0.01,life:1,decay:0.008+Math.random()*0.012,r:0.8+Math.random()*1.6,col:'236,132,114'});}
+  livingKin().forEach(z=>{for(let i=0;i<4;i++){particles.push({x:hx,y:hy,vx:(z.x0-hx)/55+(Math.random()-0.5),vy:(Math.random()*H-hy)/55+(Math.random()-0.5),g:0,life:1,decay:0.009,r:0.8+Math.random()*1.3,col:'180,70,60'});}});
+  wordEl.classList.remove('show');
+}
+function updateRelease(){
+  disperse=Math.min(1,disperse+0.012);
+  for(const s of strands){if(s.isRed){s.fade-=0.02;if(s.fade<0)s.fade=0;continue;}if(s.alive){s.warmth+=(disperse*0.8-s.warmth)*0.05;}}
+  for(const bd of binds){if(bd.canHeal&&bd.cut){bd.heal=(bd.heal||0)+0.01;if(bd.heal>=1){bd.cut=false;bd.snap=0;bd.fell=false;bd.life=1;}}}
+  if(disperse>0.6&&phase==='released'){phase='settled';}
+}
+
+/* =================== ACT 2 =================== */
+function enterAftermath(){
+  phase='aftermath'; act2Started=true;
+  wordEl.classList.remove('show');     // clear the Act-1 word
+  // resurrect a red thread from grief: pick a living kin position adjacent to a gap
+  spawnRed();
+  hintEl.innerHTML='the grief returns.<br>pull it — or bind what remains to each other.';
+  hintEl.classList.add('show');
+  metersEl.classList.add('show');
+  setTimeout(()=>hintEl.classList.remove('show'), 7000);
+}
+function spawnRed(){
+  // turn one living kin strand into the new red thread (the wound re-opens in the family)
+  const kin=livingKin();
+  if(kin.length<=1){ phase='annihilated'; return; }
+  // prefer a strand with fewer bonds (isolated grief is more vulnerable)
+  kin.sort((a,b)=>bondCount(a)-bondCount(b));
+  const pick=kin[0];
+  strands.forEach(s=>s.isRed=false);
+  pick.isRed=true; pick.reach=0; redIndex=pick.i;
+  pull=0;
+}
+function bondCount(s){return bonds.filter(b=>!b.broken&&(b.a===s.i||b.b===s.i)).length;}
+
+function doRage(){
+  const s=strands[redIndex];
+  const target=Math.max(0,Math.min(1.15,my/H));
+  s.reach+=(target-s.reach)*0.14;
+  // pulling past a threshold "consumes" the thread: kills a survivor, feeds the cycle
+  if(s.reach>0.8 && s.alive){
+    consumeRed();
+  }
+  // feeding the wound: rage rises with pursuit
+  rage=Math.min(1, rage + 0.0015);
+}
+function consumeRed(){
+  const s=strands[redIndex];
+  // the avenger thread "succeeds" — bright flare — but burns out, taking a survivor
+  spark(s.x0, Math.min(s.reach*H,H-6), '245,165,150', 40, 5, false);
+  s.alive=false; s.isRed=false; s.vfall=0.6+Math.random(); s.fade=1; s.fall=0; // it falls
+  // break this strand's bonds — the cycle severs the very connections you'd need
+  bonds.forEach(b=>{if(b.a===s.i||b.b===s.i)b.broken=true;});
+  rage=Math.min(1, rage+0.18);
+  // and grief regenerates: a NEW red thread rises from the loss
+  redRespawnT=0;
+  setTimeout(()=>{ if(phase==='raging'||phase==='aftermath') { phase='aftermath'; spawnRed(); } }, 30);
+  phase='aftermath';
+}
+
+let bondIdSeed=0;
+function startBond(a,b){
+  if(a===b) return;
+  // already bonded? reinforce it instead of duplicating
+  let ex=bonds.find(x=>!x.broken&&((x.a===a.i&&x.b===b.i)||(x.a===b.i&&x.b===a.i)));
+  if(ex){ ex.strength=Math.min(1.6,ex.strength+0.3); ex.build=1; pulseHeal(a,b); return; }
+  bonds.push({id:bondIdSeed++, a:a.i, b:b.i, build:0, strength:0, broken:false, seed:Math.random(),
+    h:0.28+Math.random()*0.44});   // vertical position of this tie
+  pulseHeal(a,b);
+}
+function pulseHeal(a,b){
+  const ax=a.x0,bx=b.x0,mxp=(ax+bx)/2,myp=H*0.5;
+  for(let i=0;i<14;i++){particles.push({x:mxp,y:myp+(Math.random()-0.5)*H*0.3,vx:(Math.random()-0.5)*1.2,vy:(Math.random()-0.5)*1.2,g:0,life:1,decay:0.012,r:0.7+Math.random()*1.1,col:'200,178,122'});}
+}
+function updateAftermath(){
+  // bonds slowly finish building; built bonds spread warmth and lower the wound
+  let builtStrength=0;
+  for(const bd of bonds){
+    if(bd.broken){continue;}
+    if(bd.build<1){bd.build=Math.min(1,bd.build+0.02);}
+    if(bd.build>=1 && bd.strength<1){bd.strength=Math.min(1,bd.strength+0.01);}
+    builtStrength+=bd.strength;
+    // warm the two endpoints
+    const A=strands[bd.a],B=strands[bd.b];
+    if(A.alive)A.warmth=Math.min(1,A.warmth+bd.strength*0.0008);
+    if(B.alive)B.warmth=Math.min(1,B.warmth+bd.strength*0.0008);
+  }
+  // the wound (rage meter) decays when collective bonds hold; grows on its own slowly
+  const kin=livingKin().length;
+  const cohesion=kin>0? builtStrength/kin : 0;     // bonds per survivor
+  rage=Math.max(0, Math.min(1, rage + 0.0006 - cohesion*0.004));
+  // red thread, if present and untouched, drifts — and the wound pulls at the family
+  // if the wound saturates, it claims a survivor on its own (unhealed grief festers)
+  if(rage>=1){
+    const k=livingKin().filter(s=>!s.isRed);
+    if(k.length){ const v=k[Math.floor(Math.random()*k.length)]; v.alive=false; v.vfall=0.6; }
+    rage=0.7;
+  }
+  // win condition: enough cohesion that the wound is effectively held -> survival
+  if(cohesion>0.9 && kin>=2 && rage<0.15){ phase='survived'; }
+  // loss condition
+  if(livingKin().filter(s=>!s.isRed).length<1){ phase='annihilated'; }
+  // falling consumed/struck strands
+  for(const s of strands){if(!s.alive){s.vfall+=0.4;s.fall+=s.vfall;if(s.fall>H*0.2)s.fade-=0.01;if(s.fade<0)s.fade=0;}}
+}
+
+/* ---------- draw ---------- */
+function draw(){
+  x.clearRect(0,0,W,H);
+
+  // --- bonds (act 2): woven horizontal ties between survivors ---
+  for(const bd of bonds){
+    if(bd.broken && bd.build<=0) continue;
+    const A=strands[bd.a],B=strands[bd.b];
+    if(A.fade<=0||B.fade<=0) continue;
+    const hy=(bd.h||0.5);
+    const baseY=hy*H + Math.max(A.fall,B.fall);
+    const steps=12;
+    x.beginPath();
+    for(let i=0;i<=steps;i++){
+      const k=i/steps;
+      const sx=strandX(A,hy)*(1-k)+strandX(B,hy)*k;
+      const sy=baseY + Math.sin(k*Math.PI)*(6+bd.strength*5)*Math.sin(t*1.1+bd.seed*6)*0.5
+               + Math.sin(t*0.7+bd.seed*3)*2.5;
+      if(i===0)x.moveTo(sx,sy); else x.lineTo(sx,sy);
+    }
+    x.strokeStyle = mix(LIN,BOND,0.6);
+    x.globalAlpha = bd.build*(0.4+bd.strength*0.5);
+    x.lineWidth = 1+bd.strength*1.8;
+    x.stroke();
+    x.globalAlpha=1;
+    if(bd.broken){ bd.build-=0.03; }
+  }
+  // weaving-in-progress line from the held survivor to the cursor
+  if(weaveFrom){
+    x.beginPath();x.moveTo(weaveFrom.x0,my);x.lineTo(mx,my);
+    x.strokeStyle=mix(LIN,BOND,0.6);x.globalAlpha=0.55;x.setLineDash([4,5]);x.lineWidth=1.3;x.stroke();
+    x.setLineDash([]);x.globalAlpha=1;
+    const tgt=nearestKin(mx,Math.max(46,W*0.06));
+    if(tgt&&tgt!==weaveFrom){x.fillStyle=mix(LIN,BOND,0.7);x.globalAlpha=0.7;x.beginPath();x.arc(tgt.x0,my,5,0,6.28);x.fill();x.globalAlpha=1;}
+  }
+
+  // --- act 1 binds (the cloth) ---
+  for(const bd of binds){
+    const A=strands[bd.a],B=strands[bd.b],k=bd.y;
+    const ax=strandX(A,k),bx=strandX(B,k);
+    const yy=bd.y*H+Math.sin(t*0.6+bd.seed*6)*2+Math.max(A.fall,B.fall);
+    if(!bd.cut){
+      x.strokeStyle=mix(LIN,MAD,Math.max(A.warmth,B.warmth)*0.6);
+      x.globalAlpha=0.5*Math.max(A.fade,B.fade)*(0.4+warmth*0.6);
+      x.lineWidth=1.1;x.beginPath();x.moveTo(ax,yy);x.lineTo(bx,yy);x.stroke();x.globalAlpha=1;
+    } else if(phase==='pulling'||phase==='collapsing'||phase==='idle'){
+      if(bd.snap<1){bd.snap=Math.min(1,bd.snap+0.08);const f=bd.snap;
+        x.strokeStyle=`rgba(236,132,114,${0.9*(1-f)})`;x.lineWidth=2+(1-f)*1.5;
+        x.beginPath();x.moveTo(ax,yy);x.lineTo(bx,yy);x.stroke();
+      } else {
+        if(!bd.fell){bd.fell=true;bd.vy=0.4+Math.random()*0.8;bd.vx=(Math.random()-0.5)*1.2;bd.vrot=(Math.random()-0.5)*0.06;}
+        if(bd.life>0){bd.vy+=0.4;bd.vx*=0.99;bd.fy+=bd.vy;bd.fx+=bd.vx+Math.sin((t+bd.seed*5)*1.2)*0.4;bd.rot+=bd.vrot;bd.sag=Math.min(16,bd.sag+0.4);
+          if(bd.fy>H*0.2)bd.life-=0.012;if(bd.life<0)bd.life=0;
+          const cx=(ax+bx)/2+bd.fx,cy=yy+bd.fy,half=(bx-ax)/2;
+          x.save();x.translate(cx,cy);x.rotate(bd.rot);x.globalAlpha=bd.life*0.5;x.strokeStyle='rgba(124,113,95,1)';x.lineWidth=1;
+          x.beginPath();x.moveTo(-half,0);x.quadraticCurveTo(0,bd.sag,half,0);x.stroke();x.globalAlpha=1;x.restore();}
+      }
+    } else if(phase==='released'||phase==='settled'){
+      if(bd.canHeal||(!bd.cut)){const h=Math.min(1,(bd.heal||0));
+        x.strokeStyle=mix(LIN,MAD,Math.max(A.warmth,B.warmth)*0.6);x.globalAlpha=h*0.5;x.lineWidth=1.1;
+        x.beginPath();x.moveTo(ax,yy);x.lineTo(bx,yy);x.stroke();x.globalAlpha=1;}
+    }
+    // in act 2, leftover cut binds simply stay as gaps (drawn nothing) = permanent scars
+  }
+
+  // --- strands (the kin) ---
+  for(const s of strands){
+    if(s.isRed)continue; if(s.fade<=0)continue;
+    let col;
+    if(act2Started){
+      // survivors in the aftermath: clearly visible warm linen, brightening as
+      // bonds warm them. dead/falling strands dim toward ash.
+      const base = s.alive ? blend3(LIN, BOND, 0.25) : ASH;
+      col = mix(base, BOND, s.warmth*0.55);
+    } else if(phase==='released'||phase==='settled'){
+      col=mix(LIN,MAD,s.warmth*0.7);
+    } else {
+      const life=Math.max(0,1-s.slack*0.12)*(s.alive?1:0.6);
+      col=mix(ASH,LIN,life*(0.5+warmth*0.5));
+    }
+    x.globalAlpha=s.fade*(act2Started?(s.alive?0.92:0.5):((phase==='released'||phase==='settled')?0.9:(0.4+(s.alive?0.45:0.2))));
+    x.lineWidth=(act2Started?1.5:1.2)+s.warmth*0.8;
+    x.beginPath();
+    const breath=1+Math.sin(t*0.5)*0.1;
+    x.moveTo(s.x0+Math.sin(t*s.sp+s.ph)*s.amp*0.3,-20+s.fall);
+    for(let yy=0;yy<=H;yy+=22){const k=yy/H;const off=Math.sin(t*s.sp+s.ph+k*4)*(s.amp*breath+s.slack*16)*(0.3+k*0.7);x.lineTo(s.x0+off,yy+s.fall);}
+    x.strokeStyle=col;x.stroke();x.globalAlpha=1;
+  }
+
+  // --- the red thread ---
+  const r=strands[redIndex];
+  if(r&&r.isRed&&r.fade>0){
+    const reach=Math.max(0.001,r.reach), frontY=Math.min(reach*H,H-2);
+    const headX=r.x0+(dragging?(mx-r.x0)*0.25:Math.sin(t*1.1)*8*reach);
+    const grd=x.createLinearGradient(0,0,0,frontY||1);
+    grd.addColorStop(0,'rgba(178,51,42,0)');grd.addColorStop(0.8,'rgba(178,51,42,0.7)');grd.addColorStop(1,'rgba(207,90,76,0.95)');
+    x.strokeStyle=grd;x.lineWidth=2.2;x.beginPath();x.moveTo(r.x0,-10);
+    for(let yy=0;yy<=frontY;yy+=16){const k=yy/(frontY||1);x.lineTo(r.x0+(headX-r.x0)*k+Math.sin(t*1.3+yy*0.02)*8*k,yy);}
+    x.stroke();
+    const hx=headX,hy=frontY,pulse=0.6+Math.sin(t*4)*0.4;
+    const halo=x.createRadialGradient(hx,hy,0,hx,hy,30+pulse*16);
+    halo.addColorStop(0,`rgba(236,132,114,${0.55*pulse})`);halo.addColorStop(1,'rgba(236,132,114,0)');
+    x.fillStyle=halo;x.beginPath();x.arc(hx,hy,48,0,6.28);x.fill();
+    x.fillStyle=`rgba(245,165,150,1)`;x.beginPath();x.arc(hx,hy,3+pulse,0,6.28);x.fill();
+  }
+
+  // --- particles ---
+  for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.vy+=p.g;p.x+=p.vx;p.y+=p.vy;p.life-=p.decay;
+    if(p.life<=0||p.y>H+20){particles.splice(i,1);continue;}
+    x.fillStyle=`rgba(${p.col},${p.life})`;x.beginPath();x.arc(p.x,p.y,p.r*p.life+0.3,0,6.28);x.fill();}
+}
+
+/* ---------- orchestration ---------- */
+let shownLetGo=false, endTriggeredA1=false, endTriggered=false;
+function orchestrate(){
+  if(phase==='idle'){wordEl.textContent='pull';wordEl.style.color='var(--linen-dim)';if(!wordEl.classList.contains('show'))wordEl.classList.add('show');}
+  if(phase==='pulling'){wordEl.classList.remove('show');
+    const dead=strands.filter(s=>!s.alive&&!s.isRed).length,kin=strands.filter(s=>!s.isRed).length;
+    if(pull>0.35||dead>kin*0.25)phase='collapsing';}
+  if(phase==='collapsing'&&!shownLetGo){shownLetGo=true;wordEl.textContent='let go';wordEl.style.color='var(--madder-soft)';wordEl.classList.add('show');}
+  // end of ACT 1 -> brief coda, then ACT 2
+  if(phase==='settled'&&!endTriggeredA1){endTriggeredA1=true;
+    wordEl.classList.remove('show');
+    codaEl.textContent='What the thread reached, it could not bring back.';
+    codaEl.classList.add('show');
+    setTimeout(()=>{codaEl.classList.remove('show');},4200);
+    setTimeout(()=>{ if(phase==='settled') enterAftermath(); },5200);
+  }
+  // ACT 2 meters
+  if(act2Started){
+    const kin0 = strands.filter(s=>!s.isRed).length;
+    const aliveKin = livingKin().filter(s=>!s.isRed).length;
+    barLife.style.width = Math.round((aliveKin/Math.max(1,kin0))*100)+'%';
+    barRage.style.width = Math.round(rage*100)+'%';
+  }
+  // ACT 2 endings
+  if(phase==='survived'&&!endTriggered){endTriggered=true;
+    hintEl.classList.remove('show');metersEl.classList.add('show');
+    codaEl.textContent='Held to each other, the wound could not pull them under.';
+    codaEl.classList.add('show');titleEl.classList.add('show');replayEl.classList.add('show');
+  }
+  if(phase==='annihilated'&&!endTriggered){endTriggered=true;
+    hintEl.classList.remove('show');
+    codaEl.textContent='Chased to the end, the thread had no one left to avenge.';
+    codaEl.classList.add('show');titleEl.classList.add('show');replayEl.classList.add('show');
+  }
+}
+
+/* ---------- loop ---------- */
+function loop(){
+  t+=0.016;
+  if(phase==='pulling'||phase==='collapsing'){if(dragging)doPull();}
+  if(phase==='idle'||phase==='pulling'||phase==='collapsing')updateStrands();
+  if(phase==='released'||phase==='settled')updateRelease();
+  if(phase==='raging'){if(dragging)doRage();}
+  if(phase==='aftermath'||phase==='raging'||phase==='survived'||phase==='annihilated')updateAftermath();
+  orchestrate();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+/* ---------- replay ---------- */
+replayEl.addEventListener('click',()=>{
+  [codaEl,titleEl,replayEl,hintEl,metersEl].forEach(e=>e.classList.remove('show'));
+  shownLetGo=false;endTriggeredA1=false;endTriggered=false;
+  build();setTimeout(()=>wordEl.classList.add('show'),400);
+});
+
+/* ---------- boot ---------- */
+resize();build();requestAnimationFrame(loop);
+setTimeout(()=>wordEl.classList.add('show'),900);
+
+/* ---------- test hooks ---------- */
+window.__state=()=>({phase,pull:+pull.toFixed(2),rage:+rage.toFixed(2),warmth:+warmth.toFixed(2),disperse:+disperse.toFixed(2),
+  dead:strands.filter(s=>!s.alive&&!s.isRed).length,alive:livingKin().filter(s=>!s.isRed).length,
+  red:strands.filter(s=>s.isRed&&s.fade>0).length,
+  cut:binds.filter(b=>b.cut).length,bonds:bonds.filter(b=>!b.broken).length,
+  builtBonds:bonds.filter(b=>!b.broken&&b.build>=1).length,particles:particles.length});
+window.__pullTo=(v)=>{phase='pulling';dragging=true;my=v*H;doPull();};
+window.__release=()=>{release();};
+window.__forceAftermath=()=>{phase='settled';disperse=1;enterAftermath();};
+window.__bond=(ai,bi)=>{startBond(strands[ai],strands[bi]);};
+window.__ragePull=()=>{phase='raging';dragging=true;my=H;doRage();};
+window.__step=()=>{t+=0.016;
+  if(phase==='pulling'||phase==='collapsing'){if(dragging)doPull();}
+  if(phase==='idle'||phase==='pulling'||phase==='collapsing')updateStrands();
+  if(phase==='released'||phase==='settled')updateRelease();
+  if(phase==='raging'){if(dragging)doRage();}
+  if(phase==='aftermath'||phase==='raging'||phase==='survived'||phase==='annihilated')updateAftermath();
+  orchestrate();};
+window.__kinIds=()=>livingKin().filter(s=>!s.isRed).map(s=>s.i);
+</script>
+</body>
+</html>
